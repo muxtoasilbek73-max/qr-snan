@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Kod Skaneri</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+
+        .expected-value {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .expected-value strong {
+            font-size: 18px;
+            color: var(--tg-theme-button-color, #3390ec);
+        }
+
+        #reader {
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 20px;
+            border: 2px solid var(--tg-theme-button-color, #3390ec);
+        }
+
+        #status {
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-size: 16px;
+            display: none;
+        }
+
+        #status.scanning {
+            background: #fff3cd;
+            color: #856404;
+            border: 2px solid #ffc107;
+            display: block;
+        }
+
+        #status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 2px solid #28a745;
+            display: block;
+        }
+
+        #status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 2px solid #dc3545;
+            display: block;
+        }
+
+        .result {
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            text-align: center;
+            display: none;
+        }
+
+        .result.success {
+            background: #d4edda;
+            border: 3px solid #28a745;
+            display: block;
+        }
+
+        .result.error {
+            background: #f8d7da;
+            border: 3px solid #dc3545;
+            display: block;
+        }
+
+        .result h2 {
+            font-size: 32px;
+            margin-bottom: 15px;
+        }
+
+        .result.success h2 {
+            color: #28a745;
+        }
+
+        .result.error h2 {
+            color: #dc3545;
+        }
+
+        .result-details {
+            font-size: 14px;
+            margin-top: 10px;
+        }
+
+        .result-details div {
+            margin: 5px 0;
+            padding: 8px;
+            background: rgba(255,255,255,0.5);
+            border-radius: 6px;
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 10px;
+            transition: all 0.3s;
+        }
+
+        .scan-again-btn {
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        .scan-again-btn:active {
+            opacity: 0.8;
+            transform: scale(0.98);
+        }
+
+        .info-box {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 12px;
+            margin-bottom: 20px;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        .camera-permission {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 12px;
+            margin-bottom: 20px;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .scanning-animation {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* QR box styling */
+        #reader__scan_region {
+            border: 3px dashed var(--tg-theme-button-color, #3390ec) !important;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📷 QR Kod Skaneri</h1>
+        </div>
+
+        <div class="expected-value" id="expectedValue">
+            <div>Kutilayotgan qiymat:</div>
+            <strong id="expectedText">-</strong>
+        </div>
+
+        <div class="camera-permission" id="permissionInfo" style="display: none;">
+            ⚠️ Kamera ruxsatini bering: "Allow" yoki "Ruxsat berish" tugmasini bosing
+        </div>
+
+        <div id="status" class="scanning">
+            ⏳ Kamera ochilmoqda...
+        </div>
+
+        <div id="reader"></div>
+
+        <div id="result" class="result">
+            <h2 id="resultIcon"></h2>
+            <h3 id="resultText"></h3>
+            <div class="result-details">
+                <div><strong>📊 Kutilgan:</strong> <span id="detailExpected"></span></div>
+                <div><strong>🔍 Topilgan:</strong> <span id="detailScanned"></span></div>
+            </div>
+        </div>
+
+        <button id="scanAgainBtn" class="scan-again-btn" style="display: none;">
+            🔄 Qayta skanerlash
+        </button>
+
+        <div class="info-box">
+            💡 <strong>Maslahat:</strong> QR kodni yaxshi yoritilgan joyda, kameraga to'g'ridan-to'g'ri qarating.
+        </div>
+    </div>
+
+    <script>
+        // Telegram Web App ni ishga tushirish
+        let tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+
+        // URL dan kutilgan qiymatni olish
+        const urlParams = new URLSearchParams(window.location.search);
+        const expectedValue = urlParams.get('expected') || 'UNKNOWN';
+        document.getElementById('expectedText').textContent = expectedValue;
+
+        let html5QrCode;
+        let isScanning = false;
+
+        // QR kod skanerni ishga tushirish
+        function startScanner() {
+            const config = {
+                fps: 10,
+                qrbox: { width: 250, height: 250 },
+                aspectRatio: 1.0,
+                formatsToSupport: [
+                    Html5QrcodeSupportedFormats.QR_CODE,
+                    Html5QrcodeSupportedFormats.CODE_128,
+                    Html5QrcodeSupportedFormats.CODE_39,
+                    Html5QrcodeSupportedFormats.EAN_13,
+                    Html5QrcodeSupportedFormats.EAN_8
+                ]
+            };
+
+            html5QrCode = new Html5Qrcode("reader");
+
+            const statusEl = document.getElementById('status');
+            const permissionInfo = document.getElementById('permissionInfo');
+
+            statusEl.className = 'scanning scanning-animation';
+            statusEl.textContent = '📷 Kamera tayyorlanmoqda...';
+            permissionInfo.style.display = 'block';
+
+            html5QrCode.start(
+                { facingMode: "environment" }, // Orqa kamerani ishlatish
+                config,
+                onScanSuccess,
+                onScanError
+            ).then(() => {
+                isScanning = true;
+                statusEl.textContent = '🔍 QR kodni kamera oldiga tutting...';
+                permissionInfo.style.display = 'none';
+                console.log("QR Code scanner started successfully");
+            }).catch((err) => {
+                console.error('Kamera xatosi:', err);
+                statusEl.className = 'error';
+                permissionInfo.style.display = 'none';
+
+                if (err.toString().includes('NotAllowedError')) {
+                    statusEl.textContent = '❌ Kamera ruxsati berilmadi. Brauzer sozlamalaridan kamera ruxsatini yoqing.';
+                } else if (err.toString().includes('NotFoundError')) {
+                    statusEl.textContent = '❌ Kamera topilmadi. Qurilmangizda kamera borligini tekshiring.';
+                } else {
+                    statusEl.textContent = '❌ Kamera ishga tushmadi: ' + err;
+                }
+            });
+        }
+
+        // QR kod muvaffaqiyatli o'qilganda
+        function onScanSuccess(decodedText, decodedResult) {
+            if (isScanning) {
+                isScanning = false;
+
+                console.log("QR Code scanned:", decodedText);
+
+                // Skanerni to'xtatish
+                html5QrCode.stop().then(() => {
+                    document.getElementById('reader').style.display = 'none';
+                    document.getElementById('status').style.display = 'none';
+
+                    // Natijani ko'rsatish
+                    showResult(decodedText);
+                }).catch((err) => {
+                    console.error('To\'xtatish xatosi:', err);
+                    showResult(decodedText);
+                });
+            }
+        }
+
+        // Skanerlash xatosi (bu normal, doimo chaqiriladi)
+        function onScanError(error) {
+            // Hech narsa qilmaslik kerak, chunki bu xato emas
+            // console.log("Scan error:", error);
+        }
+
+        // Natijani ko'rsatish
+        function showResult(scannedValue) {
+            const resultEl = document.getElementById('result');
+            const resultIconEl = document.getElementById('resultIcon');
+            const resultTextEl = document.getElementById('resultText');
+            const detailExpectedEl = document.getElementById('detailExpected');
+            const detailScannedEl = document.getElementById('detailScanned');
+            const scanAgainBtn = document.getElementById('scanAgainBtn');
+
+            detailExpectedEl.textContent = expectedValue;
+            detailScannedEl.textContent = scannedValue;
+
+            if (scannedValue === expectedValue) {
+                // TO'G'RI
+                resultEl.className = 'result success';
+                resultIconEl.textContent = '✅';
+                resultTextEl.textContent = 'TO\'G\'RI!';
+
+                console.log("Match success! Sending data to bot...");
+
+                // Telegram botga ma'lumot yuborish
+                try {
+                    tg.sendData(`result:success:${expectedValue}:${scannedValue}`);
+                    console.log("Data sent successfully");
+                } catch (e) {
+                    console.error("Error sending data:", e);
+                }
+
+                // 1.5 soniya kutib, Mini App ni yopish
+                setTimeout(() => {
+                    tg.close();
+                }, 1500);
+            } else {
+                // XATO
+                resultEl.className = 'result error';
+                resultIconEl.textContent = '❌';
+                resultTextEl.textContent = 'XATO!';
+
+                console.log("Match failed. Expected:", expectedValue, "Got:", scannedValue);
+
+                // Telegram botga ma'lumot yuborish
+                try {
+                    tg.sendData(`result:error:${expectedValue}:${scannedValue}`);
+                    console.log("Error data sent");
+                } catch (e) {
+                    console.error("Error sending data:", e);
+                }
+
+                // Qayta skanerlash tugmasini ko'rsatish
+                scanAgainBtn.style.display = 'block';
+            }
+        }
+
+        // Qayta skanerlash tugmasi
+        document.getElementById('scanAgainBtn').addEventListener('click', () => {
+            document.getElementById('result').style.display = 'none';
+            document.getElementById('scanAgainBtn').style.display = 'none';
+            document.getElementById('reader').style.display = 'block';
+            startScanner();
+        });
+
+        // Sahifa yuklanganda skanerni boshlash
+        window.addEventListener('load', () => {
+            console.log("Page loaded. Expected value:", expectedValue);
+            console.log("Telegram WebApp available:", typeof tg !== 'undefined');
+            startScanner();
+        });
+
+        // Debug: Telegram WebApp events
+        tg.onEvent('web_app_data_sent', (data) => {
+            console.log('Data sent event:', data);
+        });
+    </script>
+</body>
+</html>
